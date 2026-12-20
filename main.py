@@ -69,6 +69,15 @@ PREVENTION_GUIDES = {
     "4": "MFUGAJI DIGITAL (Kinga/Chanjo Nguruwe/Sungura/Nyingine): Weka banda/kizimba safi na kikavu, zuia wageni/mifugo isiyohitajika kuingia, na weka karantini siku 14-21 kwa wanyama wapya.",
 }
 
+def _extract_animal_and_symptom(inputs):
+    if not inputs:
+        return "", ""
+    if inputs[0] == "9":
+        animal = inputs[1] if len(inputs) > 1 else ""
+        symptom = inputs[2] if len(inputs) > 2 else ""
+        return animal, symptom
+    return inputs[0], (inputs[1] if len(inputs) > 1 else "")
+
 def get_db():
     db = SessionLocal()
     try:
@@ -513,8 +522,7 @@ async def ussd_callback(
     required_idx = 2 if is_extended_animal else 1
     if len(inputs) <= required_idx:
         return "END Taarifa haijakamilika. Piga tena."
-    animal_code = inputs[1] if is_extended_animal else inputs[0]
-    symptom_code = inputs[2] if is_extended_animal else inputs[1]
+    animal_code, symptom_code = _extract_animal_and_symptom(inputs)
     expected_animal = resolve_species_name(animal_code)
     protocol = get_species_protocol(
         db=db,
@@ -545,17 +553,23 @@ async def ussd_callback(
         if agrovet else f" ({selected_region}-{district}): Ulizia Agro-vet: {protocol.recommended_drug_type}."
     )
     usage_text = f" {USAGE_GUIDES[protocol.code]}" if protocol.code in USAGE_GUIDES else " Fuata lebo, karantini & Agro-vet."
+    _anim_code, _sym_code = _extract_animal_and_symptom(inputs)
+    _spec = get_species_fallback(_anim_code, _sym_code)
+    _p_anim = (getattr(protocol, "animal_type", "") or "").strip().lower()
+    _exp = (_spec.get("animal_type") or "").strip().lower()
+    _mismatch = bool((inputs and inputs[0] == "9") or (_exp and _exp != "mifugo" and _exp not in _p_anim))
     log = DiagnosticLog(
         session_id=sessionId,
         farmer_phone=phoneNumber,
-        animal_type=protocol.animal_type,
-        suspected_disease=protocol.disease_name_sw,
+        animal_type=_spec["animal_type"] if _mismatch else protocol.animal_type,
+        suspected_disease=_spec["disease"] if _mismatch else protocol.disease_name_sw,
         district=district,
         referred_agrovet_id=agrovet.id if agrovet else None
     )
     db.add(log)
     db.commit()
-    full_sms = protocol.sms_advisory + agrovet_text + usage_text
+    base_sms = _spec['sms'] if _mismatch else protocol.sms_advisory
+    full_sms = base_sms + agrovet_text + usage_text
     _selected_proto = select_disease_protocol_for_ussd(
         db,
         disease_hint=getattr(protocol, "disease_name_sw", "") or "",
@@ -564,6 +578,12 @@ async def ussd_callback(
     ) or protocol
     full_sms = ensure_withdrawal_in_sms(full_sms, protocol=_selected_proto)
     background_tasks.add_task(send_advisory_sms, phoneNumber, full_sms, protocol=_selected_proto)
+    _anim_code, _sym_code = _extract_animal_and_symptom(inputs)
+    _spec = get_species_fallback(_anim_code, _sym_code)
+    _p_anim = (getattr(protocol, "animal_type", "") or "").strip().lower()
+    _exp = (_spec.get("animal_type") or "").strip().lower()
+    if (inputs and inputs[0] == "9") or (_exp and _exp != "mifugo" and _exp not in _p_anim):
+        return f"END {_spec['ussd']}"
     return f"END {protocol.ussd_summary}"
 
 @app.post("/api/followup")
