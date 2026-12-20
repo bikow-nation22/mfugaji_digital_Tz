@@ -4,7 +4,7 @@ import os
 from datetime import timedelta
 from datetime import datetime, time
 from fastapi import FastAPI, Form, Depends, BackgroundTasks, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy.orm import Session
 import africastalking
 from dotenv import load_dotenv
@@ -340,6 +340,10 @@ def parse_district_selection(region_name: str, dist_tokens):
             pass
         return ("done", f"{region_name} - Nyingine")
     return ("done", f"{region_name} - Nyingine")
+
+@app.get("/")
+def root():
+    return RedirectResponse(url="/partner-portal", status_code=307)
 
 @app.get("/health")
 def health_check(db: Session = Depends(get_db)):
@@ -1109,19 +1113,46 @@ async def payment_webhook(
     if not _verify_webhook_signature(raw_body, x_webhook_signature):
         raise HTTPException(status_code=401, detail="Invalid webhook signature.")
 
-    tx = db.query(PaymentTransaction).filter(PaymentTransaction.reference == payload.reference.strip()).first()
-    if not tx:
-        raise HTTPException(status_code=404, detail="Muamala haukupatikana.")
-
     normalized_status = (payload.status or "").strip().lower()
     if normalized_status not in {"paid", "failed"}:
         raise HTTPException(status_code=400, detail="Hali ya malipo si sahihi. Tumia 'paid' au 'failed'.")
 
+    tx = (
+        db.query(PaymentTransaction)
+        .filter(PaymentTransaction.reference == payload.reference.strip())
+        .with_for_update()
+        .first()
+    )
+    if not tx:
+        raise HTTPException(status_code=404, detail="Muamala haukupatikana.")
+
+    partner = (
+        db.query(AgroVetPartner)
+        .filter(AgroVetPartner.id == tx.agrovet_id)
+        .with_for_update()
+        .first()
+    )
+
+    if tx.status == "paid":
+        return {
+            "reference": tx.reference,
+            "status": tx.status,
+            "idempotent": True,
+            "agrovet_id": tx.agrovet_id,
+            "external_reference": tx.external_reference,
+            "paid_at": tx.paid_at.isoformat() if tx.paid_at else None,
+            "expires_at": tx.expires_at.isoformat() if tx.expires_at else None,
+            "is_paid_subscriber": bool(partner.is_paid_subscriber) if partner else False,
+            "subscription_expires_at": (
+                partner.subscription_expires_at.isoformat()
+                if partner and getattr(partner, "subscription_expires_at", None)
+                else None
+            ),
+        }
+
     tx.raw_payload = raw_body.decode("utf-8", errors="replace")
     if payload.external_reference:
         tx.external_reference = payload.external_reference.strip()
-
-    partner = db.query(AgroVetPartner).filter(AgroVetPartner.id == tx.agrovet_id).first()
 
     if tx.status == "paid":
         return {
