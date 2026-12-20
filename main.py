@@ -1,3 +1,4 @@
+from ussd_species_router import get_species_protocol, resolve_species_name
 import httpx
 import re
 import os
@@ -88,6 +89,14 @@ def select_disease_protocol_for_ussd(
     d_txt = (disease_hint or "").strip().lower()
     s_txt = (symptom_hint or "").strip().lower()
     a_txt = (animal_hint or "").strip().lower()
+
+    if a_txt:
+        filtered = [
+            p for p in protocols
+            if a_txt in str(getattr(p, "animal_type", "") or "").lower()
+        ]
+        if filtered:
+            protocols = filtered
 
     def score_protocol(p) -> int:
         score = 0
@@ -506,8 +515,13 @@ async def ussd_callback(
         return "END Taarifa haijakamilika. Piga tena."
     animal_code = inputs[1] if is_extended_animal else inputs[0]
     symptom_code = inputs[2] if is_extended_animal else inputs[1]
-    protocol_key = f"{animal_code}_{symptom_code}"
-    protocol = db.query(DiseaseProtocol).filter(DiseaseProtocol.code == protocol_key).first()
+    expected_animal = resolve_species_name(animal_code)
+    protocol = get_species_protocol(
+        db=db,
+        animal_code=str(animal_code),
+        symptom_code=str(symptom_code),
+        fallback_selector=select_disease_protocol_for_ussd,
+    )
     if not protocol:
         protocol = select_disease_protocol_for_ussd(
             db,
@@ -524,7 +538,7 @@ async def ussd_callback(
         )
         db.add(log)
         db.commit()
-        return "END Dalili zinahitaji mtaalamu. Piga 0712000111."
+        return f"END Hakuna itifaki ya {resolve_species_name(animal_code)} kwa chaguo {symptom_code} bado. Piga 0712000111."
     agrovet = select_agrovet_fairly(db, district, sessionId)
     agrovet_text = (
         f" Agro-vet: {clean_agrovet_shop_name(agrovet.shop_name)} ({agrovet.ward}) Simu {agrovet.phone_number}. Ulizia: {protocol.recommended_drug_type}."
