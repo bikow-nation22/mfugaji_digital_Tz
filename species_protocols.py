@@ -127,43 +127,45 @@ SPECIES_CATALOG = {
     },
 }
 
-def get_species_fallback(animal_code: str, symptom_hint: str = "") -> dict:
-    key = str(animal_code or "").strip()
-    entry = SPECIES_CATALOG.get(key)
-    if not entry:
+def get_species_fallback(animal_code, symptom_code=""):
+    a_key = str(animal_code).strip()
+    s_key = str(symptom_code).strip()
+    entry = SPECIES_CATALOG.get(a_key) or {}
+    diseases = entry.get("diseases") or []
+
+    selected = None
+    if s_key.isdigit():
+        idx = int(s_key) - 1
+        if 0 <= idx < len(diseases):
+            selected = diseases[idx]
+    if selected is None and s_key:
+        for d in diseases:
+            if str(d.get("code", "")).upper() == s_key.upper():
+                selected = d
+                break
+
+    animal_type = entry.get("animal_type", "Mifugo")
+    if selected:
+        disease_name = selected.get("name") or entry.get("disease") or animal_type
+        ussd_text = selected.get("ussd") or entry.get("ussd") or ""
+        drug_text = selected.get("drug") or entry.get("drug") or ""
+        sms_text = (
+            f"MFUGAJI DIGITAL ({animal_type.upper()} - {disease_name}): "
+            f"{ussd_text} Dawa: {drug_text}."
+        )
         return {
-            "animal_type": "Mifugo",
-            "disease": "Uchunguzi wa Daktari",
-            "ussd": "Tenga mnyama mgonjwa, weka maji safi na wasiliana na daktari wa mifugo.",
-            "sms": "MFUGAJI DIGITAL: Tenga mnyama mgonjwa na wasiliana na daktari wa mifugo.",
-            "drug": "Wasiliana na Agro-vet / daktari wa mifugo",
+            "animal_type": animal_type,
+            "disease": disease_name,
+            "ussd": ussd_text,
+            "sms": sms_text,
+            "drug": drug_text,
+            "code": selected.get("code", ""),
         }
-    diseases = entry.get("diseases", [])
-    hint = (symptom_hint or "").strip().lower()
-    matched = None
-    if hint:
-        if hint.isdigit():
-            idx = int(hint) - 1
-            if 0 <= idx < len(diseases):
-                matched = diseases[idx]
-        if not matched:
-            for d in diseases:
-                blob = f"{d['code']} {d['name']} {d['symptoms']}".lower()
-                if hint in blob:
-                    matched = d
-                    break
-    if matched:
-        return {
-            "animal_type": entry["animal_type"],
-            "disease": matched["name"],
-            "ussd": matched["ussd"],
-            "sms": f"MFUGAJI DIGITAL ({entry['animal_type'].upper()} - {matched['name']}): {matched['ussd']} Dawa: {matched['drug']}.",
-            "drug": matched["drug"],
-        }
+
     return {
-        "animal_type": entry["animal_type"],
-        "disease": entry["disease"],
-        "ussd": entry["ussd"],
-        "sms": entry["sms"],
-        "drug": entry["drug"],
+        "animal_type": animal_type,
+        "disease": entry.get("disease", animal_type),
+        "ussd": entry.get("ussd", "Tenga mnyama mgonjwa na wasiliana na daktari wa mifugo."),
+        "sms": entry.get("sms", "Tenga mnyama mgonjwa na wasiliana na daktari wa mifugo."),
+        "drug": entry.get("drug", ""),
     }
