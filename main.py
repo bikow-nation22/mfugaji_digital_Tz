@@ -69,6 +69,17 @@ PREVENTION_GUIDES = {
     "4": "MFUGAJI DIGITAL (Kinga/Chanjo Nguruwe/Sungura/Nyingine): Weka banda/kizimba safi na kikavu, zuia wageni/mifugo isiyohitajika kuingia, na weka karantini siku 14-21 kwa wanyama wapya.",
 }
 
+try:
+    from species_protocols import get_species_fallback
+except Exception:
+    def get_species_fallback(animal_code, symptom_code=""):
+        return {
+            "animal_type": "Mifugo",
+            "disease": "Ugonjwa wa Mifugo",
+            "sms": "Tenga mnyama mgonjwa na wasiliana na daktari wa mifugo.",
+            "ussd": "Tenga mnyama mgonjwa na wasiliana na daktari wa mifugo.",
+        }
+
 def _extract_animal_and_symptom(inputs):
     if not inputs:
         return "", ""
