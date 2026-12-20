@@ -566,8 +566,15 @@ async def ussd_callback(
         district=district,
         referred_agrovet_id=agrovet.id if agrovet else None
     )
-    db.add(log)
-    db.commit()
+    try:
+        db.add(log)
+        db.commit()
+    except Exception as _db_err:
+        db.rollback()
+        print("ERROR DiagnosticLog commit:", repr(_db_err))
+        _anim_code, _sym_code = _extract_animal_and_symptom(inputs)
+        _spec = get_species_fallback(_anim_code, _sym_code)
+        return f"END {_spec.get('ussd', 'Tenga mnyama mgonjwa na wasiliana na daktari wa mifugo.')}"
     base_sms = _spec['sms'] if _mismatch else protocol.sms_advisory
     full_sms = base_sms + agrovet_text + usage_text
     _selected_proto = select_disease_protocol_for_ussd(
