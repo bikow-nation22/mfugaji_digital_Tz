@@ -13,6 +13,11 @@ from tanzania_regions import TANZANIA_REGIONS_DISTRICTS, FEATURED_REGIONS, ALL_D
 
 load_dotenv()
 init_db()
+try:
+    from seed_protocols import seed_protocols
+    seed_protocols()
+except Exception as exc:
+    print(f"Protocol seed skipped: {exc}")
 
 africastalking.initialize(
     username=os.getenv("AT_USERNAME", "sandbox"),
