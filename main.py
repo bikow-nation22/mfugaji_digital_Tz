@@ -509,6 +509,12 @@ async def ussd_callback(
     protocol_key = f"{animal_code}_{symptom_code}"
     protocol = db.query(DiseaseProtocol).filter(DiseaseProtocol.code == protocol_key).first()
     if not protocol:
+        protocol = select_disease_protocol_for_ussd(
+            db,
+            animal_hint=animal_code,
+            symptom_hint=symptom_code,
+        )
+    if not protocol:
         log = DiagnosticLog(
             session_id=sessionId,
             farmer_phone=phoneNumber,
