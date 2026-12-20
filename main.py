@@ -576,8 +576,14 @@ async def ussd_callback(
         symptom_hint=getattr(protocol, "symptom_summary_sw", "") or str(text or ""),
         animal_hint=getattr(protocol, "animal_type", "") or "",
     ) or protocol
-    full_sms = ensure_withdrawal_in_sms(full_sms, protocol=_selected_proto)
-    background_tasks.add_task(send_advisory_sms, phoneNumber, full_sms, protocol=_selected_proto)
+    try:
+        full_sms = ensure_withdrawal_in_sms(full_sms, protocol=_selected_proto)
+    except Exception as _e:
+        print("WARN ensure_withdrawal_in_sms:", _e)
+    try:
+        background_tasks.add_task(send_advisory_sms, phoneNumber, full_sms, protocol=_selected_proto)
+    except Exception as _e:
+        print("WARN send_advisory_sms:", _e)
     _anim_code, _sym_code = _extract_animal_and_symptom(inputs)
     _spec = get_species_fallback(_anim_code, _sym_code)
     _p_anim = (getattr(protocol, "animal_type", "") or "").strip().lower()
